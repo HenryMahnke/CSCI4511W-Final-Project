@@ -1,0 +1,3 @@
+# use every instruction this CPU has (popcnt etc.); binaries may not run on other machines
+[build]
+rustflags = ["-C", "target-cpu=native"]

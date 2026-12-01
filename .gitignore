@@ -1,0 +1,28 @@
+# Third-party source and datasets are downloaded separately.
+/aima-python/
+/aima-data/
+
+# Local Python environments and generated files.
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local editor and agent configuration.
+.vscode/
+.agents/
+.codex/
+.aws/
+.env
+.env.*
+
+# Rust build output
+target/
+
+# Rust build output
+target/
+
+# Experiment output (CSV per game, large); regenerate with the binaries in src/bin
+/results/

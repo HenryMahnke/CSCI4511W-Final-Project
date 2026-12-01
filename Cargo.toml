@@ -1,0 +1,18 @@
+[package]
+name = "final_project"
+version = "0.1.0"
+edition = "2024"
+default-run = "final_project" # plain `cargo run` still runs main.rs
+
+[dependencies]
+cmaes = { version = "0.2.2", default-features = false }
+
+# plain `cargo run` (the menu) runs the AI at depth 8, which a debug build is far too slow for
+[profile.dev]
+opt-level = 3
+
+[profile.release]
+# whole-program optimization; slower builds, faster solver
+lto = true
+codegen-units = 1
+panic = "abort"
