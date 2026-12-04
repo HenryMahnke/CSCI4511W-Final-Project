@@ -2,14 +2,14 @@
 // (depth 8, eval_empty_mono, as fast as it can move).
 // Experiments are their own binaries in src/bin: evaluation_function_sweep, cmaes_tune, leaves.
 
-use final_project::eval_functions::eval_empty_mono;
+use final_project::eval_functions::eval_macroxue;
 use final_project::expectimax_solver::best_move;
 use final_project::game::{Game, Move};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const DEPTH: u32 = 8;
+const DEPTH: u32 = 6;
 const CUTOFF: f64 = 1e-4; // same as the experiments
 
 fn main() {
@@ -74,9 +74,9 @@ fn watch(mut game: Game) {
     let (mut moves, start) = (0, Instant::now());
     loop {
         clear();
-        println!("eval_empty_mono, depth {DEPTH}: move {moves}, {:.1}s", start.elapsed().as_secs_f64());
+        println!("eval_macroxue, depth {DEPTH}: move {moves}, {:.1}s", start.elapsed().as_secs_f64());
         game.print();
-        let Some(m) = best_move(&game, game.board, 4, eval_empty_mono, CUTOFF) else { break };
+        let Some(m) = best_move(&game, game.board, DEPTH, eval_macroxue, CUTOFF) else { break };
         let (b, s) = game.result(game.board, m);
         game.board = b;
         game.score += s;

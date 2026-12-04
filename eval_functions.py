@@ -1,6 +1,6 @@
 # Evaluation functions for expectimax leaves, ported from src/eval_functions.rs.
 # Each takes a 4x4 numpy board of tile values (0 = empty, 2, 4, 8, ...) and returns a score; higher = better.
-# The Rust version uses precomputed per-row lookup tables for speed; these are the plain loop versions.
+# The Rust version uses precomputed per-row lookup tables for speed; these are the plain loop versions for interpretability
 import itertools
 import math
 from collections.abc import Sequence
