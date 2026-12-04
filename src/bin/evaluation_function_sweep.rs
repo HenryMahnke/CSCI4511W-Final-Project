@@ -1,32 +1,34 @@
 // The main experiment: play many expectimax games with each eval function, save the results to
-// results/d<depth>/<eval>.csv and plot them into plots/d<depth>/.
-// `cargo run --release --bin evaluation_function_sweep -- many <games> <depth>`: <games> games per eval at <depth> on all cores
-// `cargo run --release --bin evaluation_function_sweep -- tuned <games> <depth> <w1..w6>`: like `many`, for eval_weighted
-//     with these weights; same seeds 1..=games as `many`, so the results pair game-by-game with the other evals
-// `cargo run --release --bin evaluation_function_sweep -- rounds`: the progressive rounds in ROUNDS below
+// results/d<depth>/<start time>/<eval>.csv (plus run_info.txt) and plot them into plots/d<depth>/<start time>/.
+// `cargo run --release --bin evaluation_function_sweep`; edit the settings below to change the run.
 
 use final_project::eval_functions::*;
 use final_project::expectimax_solver;
 
+#[allow(dead_code)] // only the selected mode is constructed
+enum Mode {
+    Many,   // GAMES games per eval in EVALS at DEPTH, on all cores
+    Tuned,  // like Many, for eval_weighted with TUNED_WEIGHTS; same seeds 1..=GAMES, so results pair game-by-game
+    Rounds, // the progressive rounds in ROUNDS below (ignores GAMES and DEPTH)
+}
+
+const MODE: Mode = Mode::Many;
+const GAMES: u64 = 10;
+const DEPTH: u32 = 6;
+// weights for Mode::Tuned, in FEATURE_NAMES order; cmaes_tune prints a line to paste here
+const TUNED_WEIGHTS: Weights = [1.9554, 2.9800, 3.0688, 1.7790, 0.9941, 0.2539];
+const CUTOFF: f64 = 1e-4; // skip branches less likely than this; 0.0 = exact (slow at depth)
+
 fn main() {
-    let cutoff = 1e-4; // skip branches less likely than this; 0.0 = exact (slow at depth)
-    let args: Vec<String> = std::env::args().collect();
-    match args.get(1).map(String::as_str) {
-        Some("many") => {
-            let games: u64 = args.get(2).map_or(1000, |s| s.parse().expect("games must be a number"));
-            let depth: u32 = args.get(3).map_or(3, |s| s.parse().expect("depth must be a number"));
-            run_batch(&EVALS, games, depth, cutoff);
+    match MODE {
+        Mode::Many => {
+            run_batch(&EVALS, GAMES, DEPTH, CUTOFF);
         }
-        Some("tuned") => {
-            let games: u64 = args.get(2).map_or(1000, |s| s.parse().expect("games must be a number"));
-            let depth: u32 = args.get(3).map_or(3, |s| s.parse().expect("depth must be a number"));
-            let w: Vec<f64> = args.get(4..).unwrap_or_default().iter().map(|s| s.parse().expect("weights must be numbers")).collect();
-            let w: Weights = w.try_into().unwrap_or_else(|_| panic!("need {} weights: {FEATURE_NAMES:?}", FEATURE_NAMES.len()));
-            TUNED.set(w).unwrap();
-            run_batch(&[("eval_tuned", eval_tuned)], games, depth, cutoff);
+        Mode::Tuned => {
+            TUNED.set(TUNED_WEIGHTS).unwrap();
+            run_batch(&[("eval_tuned", eval_tuned)], GAMES, DEPTH, CUTOFF);
         }
-        Some("rounds") => run_rounds(&EVALS, cutoff),
-        _ => eprintln!("usage: evaluation_function_sweep many <games> <depth> | tuned <games> <depth> <w1..w6> | rounds"),
+        Mode::Rounds => run_rounds(&EVALS, CUTOFF),
     }
 }
 
@@ -44,29 +46,61 @@ const ROUNDS: [(u32, u64, u64, f64); 4] = [
     (8, 500, 16384, 1.0),
 ];
 
-// Run `games` games per eval at `depth` on all cores, save results/d<depth>/<eval>.csv,
-// then plot them into plots/d<depth>/. Returns each eval's results, in the same order as `evals`.
+// Run `games` games per eval at `depth` on all cores, then plot them.
+// Each call gets its own folder, so earlier runs are never overwritten:
+//   results/d<depth>/<start time>/<eval>.csv   one row per game
+//   results/d<depth>/<start time>/run_info.txt settings, start/finish time, and each eval's summary
+//   plots/d<depth>/<start time>/               the plots
+// Returns each eval's results, in the same order as `evals`.
 fn run_batch(evals: &[(&str, expectimax_solver::Eval)], games: u64, depth: u32, cutoff: f64) -> Vec<Results> {
+    use std::io::Write;
     let root = env!("CARGO_MANIFEST_DIR");
-    let results_dir = format!("{root}/results/d{depth}");
+    let started = expectimax_solver::timestamp();
+    let results_dir = format!("{root}/results/d{depth}/{started}");
+    let plots_dir = format!("{root}/plots/d{depth}/{started}");
     std::fs::create_dir_all(&results_dir).expect("can't create results dir");
+
+    // settings go in first, so a run that gets killed still says what it was
+    let info_path = format!("{results_dir}/run_info.txt");
+    let mut info = std::fs::File::create(&info_path).unwrap_or_else(|e| panic!("can't create {info_path}: {e}"));
+    let names: Vec<&str> = evals.iter().map(|e| e.0).collect();
+    writeln!(info, "started: {started}").unwrap();
+    writeln!(info, "evals: {}", names.join(", ")).unwrap();
+    writeln!(info, "games per eval: {games}").unwrap();
+    writeln!(info, "depth: {depth}").unwrap();
+    writeln!(info, "cutoff: {cutoff}").unwrap();
+    if let Some(w) = TUNED.get() {
+        writeln!(info, "tuned weights ({}): {w:?}", FEATURE_NAMES.join(", ")).unwrap();
+    }
+    writeln!(info).unwrap();
+
+    let start = std::time::Instant::now();
     let mut csvs = Vec::new();
     let mut all = Vec::new();
     for &(name, eval) in evals {
         let csv = format!("{results_dir}/{name}.csv");
-        all.push(expectimax_solver::run_many(name, eval, depth, cutoff, games, &csv));
+        let eval_start = std::time::Instant::now();
+        let results = expectimax_solver::run_many(name, eval, depth, cutoff, games, &csv);
+        // each eval's summary is saved as soon as it finishes
+        let summary = expectimax_solver::summarize(name, depth, cutoff, &results, eval_start.elapsed().as_secs_f64());
+        write!(info, "{summary}").expect("run_info write failed");
+        all.push(results);
         csvs.push(csv);
     }
+    writeln!(info, "\nfinished: {}", expectimax_solver::timestamp()).unwrap();
+    writeln!(info, "took: {:.0}s", start.elapsed().as_secs_f64()).unwrap();
+    println!("saved {results_dir}");
+
     let status = std::process::Command::new("uv")
         .args(["run", "python", "plot_results.py"])
         .args(&csvs)
-        .args(["--out", &format!("{root}/plots/d{depth}")])
+        .args(["--out", &plots_dir])
         .current_dir(root)
         .status();
     match status {
         Ok(s) if s.success() => {}
         // the CSVs are already saved, so a failed plot only needs a rerun of the script
-        _ => eprintln!("plotting failed; rerun: uv run python plot_results.py {results_dir}/*.csv --out plots/d{depth}"),
+        _ => eprintln!("plotting failed; rerun: uv run python plot_results.py {results_dir}/*.csv --out {plots_dir}"),
     }
     all
 }

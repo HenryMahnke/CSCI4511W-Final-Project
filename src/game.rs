@@ -1,3 +1,6 @@
+// Ported from nneonneo/2048-ai (C++, Copyright (c) 2014-2019 Robert Xiao and contributors, MIT License):
+// https://github.com/nneonneo/2048-ai. See the Attribution section of README.md for what came from it
+// and the full license notice.
 // Bitboard 2048: the whole 4x4 board lives in one u64.
 // Each of the 16 cells is a 4-bit nibble holding log2(tile) (0 = empty, 1 = 2, 2 = 4, ...).
 // Cell (r, c) sits at bits 4 * (4r + c), so each row is one 16-bit chunk with column 0 in the low nibble.

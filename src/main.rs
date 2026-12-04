@@ -25,15 +25,20 @@ fn main() {
     };
     match choice {
         Some(b'1') => play_yourself(seed),
-        Some(b'2') => watch(seed),
+        Some(b'2') => watch(new_game(seed)),
         _ => {}
     }
 }
 
-fn play_yourself(seed: u64) {
+fn new_game(seed: u64) -> Game {
     let mut game = Game::new(seed);
     game.spawn_random();
     game.spawn_random();
+    game
+}
+
+fn play_yourself(seed: u64) {
+    let mut game = new_game(seed);
     let _raw = RawMode::on();
     loop {
         clear();
@@ -42,12 +47,16 @@ fn play_yourself(seed: u64) {
             println!("game over, final score {}", game.score);
             return;
         }
-        println!("w/a/s/d or arrow keys to move, q to quit");
+        println!("w/a/s/d or arrow keys to move, h to let the AI take over, q to quit");
         let m = match read_key() {
             Some(b'w') => Move::Up,
             Some(b'a') => Move::Left,
             Some(b's') => Move::Down,
             Some(b'd') => Move::Right,
+            Some(b'h') => {
+                drop(_raw); // back to a normal terminal, so ctrl+c can stop the AI
+                return watch(game);
+            }
             Some(b'q') | Some(3) | None => return, // 3 = ctrl+c, which raw mode delivers as a key
             _ => continue,
         };
@@ -60,17 +69,14 @@ fn play_yourself(seed: u64) {
     }
 }
 
-// expectimax_solver::play, but redrawing the board in place after every move
-fn watch(seed: u64) {
-    let mut game = Game::new(seed);
-    game.spawn_random();
-    game.spawn_random();
+// expectimax_solver::play from `game`'s current board, redrawing it in place after every move
+fn watch(mut game: Game) {
     let (mut moves, start) = (0, Instant::now());
     loop {
         clear();
         println!("eval_empty_mono, depth {DEPTH}: move {moves}, {:.1}s", start.elapsed().as_secs_f64());
         game.print();
-        let Some(m) = best_move(&game, game.board, DEPTH, eval_empty_mono, CUTOFF) else { break };
+        let Some(m) = best_move(&game, game.board, 4, eval_empty_mono, CUTOFF) else { break };
         let (b, s) = game.result(game.board, m);
         game.board = b;
         game.score += s;

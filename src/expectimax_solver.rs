@@ -1,3 +1,6 @@
+// Ported from nneonneo/2048-ai (C++, Copyright (c) 2014-2019 Robert Xiao and contributors, MIT License):
+// https://github.com/nneonneo/2048-ai. See the Attribution section of README.md for what came from it
+// and the full license notice.
 // Depth-limited expectimax for 2048.
 // Max nodes: the player picks the move with the best expected value.
 // Chance nodes: a tile spawns on a uniformly random empty cell, a 2 (90%) or a 4 (10%).
@@ -210,6 +213,13 @@ pub fn run_many(name: &str, eval: Eval, depth: u32, cutoff: f64, games: u64, csv
 
     let mut results = results.into_inner().unwrap();
     results.sort();
+    print!("{}", summarize(name, depth, cutoff, &results, start.elapsed().as_secs_f64()));
+    results
+}
+
+// The text run_many prints when it finishes: score stats and how often each tile was reached.
+// Returned as a string so the sweep can also save it next to the CSVs.
+pub fn summarize(name: &str, depth: u32, cutoff: f64, results: &[(u64, u64, u64)], secs: f64) -> String {
     let mut scores: Vec<u64> = results.iter().map(|r| r.1).collect();
     scores.sort();
     let n = results.len() as f64;
@@ -217,9 +227,9 @@ pub fn run_many(name: &str, eval: Eval, depth: u32, cutoff: f64, games: u64, csv
     let mid = scores.len() / 2;
     // even count: average the two middle games (same as numpy's median in plot_results.py)
     let median = if scores.len() % 2 == 0 { (scores[mid - 1] + scores[mid]) as f64 / 2.0 } else { scores[mid] as f64 };
-    println!(
-        "{name} (depth {depth}, cutoff {cutoff}, {games} games, {:.0}s): mean score {mean:.0}, median {median}, min {}, max {}",
-        start.elapsed().as_secs_f64(),
+    let mut out = format!(
+        "{name} (depth {depth}, cutoff {cutoff}, {} games, {secs:.0}s): mean score {mean:.0}, median {median}, min {}, max {}\n",
+        results.len(),
         scores[0],
         scores[scores.len() - 1]
     );
@@ -227,10 +237,16 @@ pub fn run_many(name: &str, eval: Eval, depth: u32, cutoff: f64, games: u64, csv
     let mut tile = 256;
     while tile <= biggest {
         let pct = 100.0 * results.iter().filter(|r| r.2 >= tile).count() as f64 / n;
-        println!("  reached {tile}: {pct:.1}%");
+        out += &format!("  reached {tile}: {pct:.1}%\n");
         tile *= 2;
     }
-    results
+    out
+}
+
+// Local date and time like 2026-12-01_14-03-22, used to name each run's results folder so runs never overwrite.
+pub fn timestamp() -> String {
+    let out = std::process::Command::new("date").arg("+%Y-%m-%d_%H-%M-%S").output().expect("can't run `date`");
+    String::from_utf8(out.stdout).expect("date printed non-UTF-8").trim().to_string()
 }
 
 #[cfg(test)]

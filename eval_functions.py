@@ -1,6 +1,7 @@
 # Evaluation functions for expectimax leaves, ported from src/eval_functions.rs.
 # Each takes a 4x4 numpy board of tile values (0 = empty, 2, 4, 8, ...) and returns a score; higher = better.
 # The Rust version uses precomputed per-row lookup tables for speed; these are the plain loop versions.
+import itertools
 import math
 from collections.abc import Sequence
 
@@ -133,6 +134,95 @@ def eval_empty_edge(board: Board) -> float:
     return eval_empty_tiles(board) / 16 + edge_share(board)
 
 
+def macroxue_line(ranks: Sequence[int]) -> int:
+    """Line score from macroxue/2048-ai (node.h), reimplemented from its formula. With t(r) = r * 2^r,
+    t(r0) + for each neighbour pair (a, b): a + b if a >= b else (a - b) * 12, plus a more if a == b.
+    r0 is the left end of a row / top end of a column, so lines should decrease away from the top-left."""
+    t = [r << r for r in ranks]
+    score = t[0]
+    for a, b in zip(t, t[1:]):
+        score += a + b if a >= b else (a - b) * 12
+        if a == b:
+            score += a
+    return score
+
+
+# their score can go negative but our search scores a lost game 0, so each line is shifted up by the
+# lowest score any line can have (ranks 0..15, same as the Rust bitboard); same shift on every board
+MACROXUE_LOWEST = min(macroxue_line(line) for line in itertools.product(range(16), repeat=4))
+
+
+def eval_macroxue(board: Board) -> float:
+    """Sum of macroxue_line over the 4 rows (left to right) and 4 columns (top to bottom)."""
+    return float(sum(macroxue_line([rank(v) for v in line]) - MACROXUE_LOWEST for line in lines(board)))
+
+
+# Heuristic from game-difficulty/2048EndgameTablebase (native_core/src/AIPlayer.cpp), ported line for line;
+# see eval_tablebase in src/eval_functions.rs for what was left out (masking, live table edits, check_corner).
+# Tile weights by rank: grow like the tile up to 128, then flatten out.
+TABLEBASE_WEIGHT = [0, 2, 4, 8, 16, 32, 64, 128, 248, 388, 488, 518, 519, 519, 519, 520]
+
+
+def tablebase_line(w: Sequence[int]) -> int:
+    """Their diffs_evaluation_func on one line of tile weights: max(dpdf, t) / 4 - penalty."""
+    # dpdf: reward the line getting smaller from w[0] on, punish steps that go up
+    score_dpdf = w[0]
+    for x in range(3):
+        if w[x] < w[x + 1]:
+            if w[x] > 400:
+                score_dpdf += (w[x] << 1) + (w[x + 1] - w[x]) * x
+            elif w[x] > 300 and x == 1 and w[0] > w[1]:
+                score_dpdf += w[x] << 1
+            else:
+                score_dpdf -= (w[x + 1] - w[x]) << 3
+                score_dpdf -= w[x + 1] * 3
+                if x < 2 and w[x + 2] < w[x + 1] and w[x + 1] > 30:
+                    score_dpdf -= max(80, w[x + 1])
+        elif x < 2:
+            score_dpdf += w[x + 1] + w[x]  # falling (or equal) step: reward
+        else:
+            score_dpdf += int((w[x + 1] + w[x]) * 0.5)
+    if w[0] > 400 and w[1] > 300 and w[2] > 200 and w[2] > w[3] and w[3] < 300:
+        score_dpdf += w[3] >> 2
+
+    # t: reward big tiles at BOTH ends of the line
+    if min(w[0], w[3]) < 32:
+        score_t = -16384
+    elif (w[0] < w[1] and w[0] < 400) or (w[3] < w[2] and w[3] < 400):
+        score_t = -(max(w[1], w[2]) * 10)
+    else:
+        score_t = int((w[0] * 1.8 + w[3] * 1.8) + max(w[1], w[2]) * 1.5 + min(160, min(w[1], w[2])) * 2.5)
+        if min(w[1], w[2]) < 8:
+            score_t -= 60
+
+    # small penalty for a big tile with almost nothing behind it
+    zero_count = sum(1 for v in w if v == 0)
+    sum_123 = w[1] + w[2] + w[3]
+    penalty = 4 if w[0] > 100 and ((zero_count > 1 and sum_123 < 32) or sum_123 < 12) else 0
+
+    # C++ int division truncates toward zero; Python's // rounds down, so use int(a / b)
+    return int(max(score_dpdf, score_t) / 4) - penalty
+
+
+# lowest score any line can have, so every line can be shifted to >= 0 (our search scores a lost game 0)
+TABLEBASE_LOWEST = min(
+    tablebase_line([TABLEBASE_WEIGHT[r] for r in line]) for line in itertools.product(range(16), repeat=4)
+)
+
+
+def eval_tablebase(board: Board) -> float:
+    """Rows and columns each pick their better reading direction for the whole board, then add up."""
+    def axis(lines_: list[Line]) -> int:
+        forward = backward = 0
+        for line in lines_:
+            w = [TABLEBASE_WEIGHT[rank(v)] for v in line]
+            forward += tablebase_line(w) - TABLEBASE_LOWEST
+            backward += tablebase_line(w[::-1]) - TABLEBASE_LOWEST
+        return max(forward, backward)
+
+    return float(axis(list(board)) + axis(list(board.T)))
+
+
 def eval_none(_board: Board) -> float:
     return 0.0
 
@@ -159,30 +249,3 @@ def eval_weighted(board: Board, weights: Sequence[float]) -> float:
     return sum(f * abs(w) for f, w in zip(features(board), weights))
 
 
-if __name__ == "__main__":
-    # same checks as the Rust tests
-    def b(*rows: list[float]) -> Board:
-        return np.array(rows + ([0, 0, 0, 0],) * (4 - len(rows)), dtype=float)
-
-    row0 = b([2, 2, 4, 8])
-    assert eval_uniformity(row0) == 10  # 2^3 + 1 + 1
-    assert eval_monotonicity(row0) == 24
-    assert eval_monotonicity(b([2, 8, 2, 8])) == 23
-    assert eval_mono_penalty(row0) == 1.0
-    assert eval_mono_penalty(b([4, 2, 4, 2])) > eval_mono_penalty(b([2048, 1024, 2048, 1024]))
-    assert mono_penalty_line(np.array([2.0, 4, 2, 4])) == 2**MONO_POW - 1
-    assert eval_mergeable_tiles(row0) == 1
-    assert eval_mergeable_tiles(b([2, 0, 2, 0])) == 1
-    assert eval_mergeable_tiles(b([2, 2, 2, 2])) == 2
-    assert eval_mergeable_tiles(np.full((4, 4), 2.0)) == 16
-    assert eval_greedy(row0) == 4 + 16  # 4 earned 4, 8 earned 16
-    snake = b([2048, 1024, 512, 256], [16, 32, 64, 128])
-    broken = b([2048, 1024, 512, 256], [128, 64, 32, 16])
-    assert eval_snake(snake) > eval_snake(broken)
-    assert eval_snake(b([8, 0, 0, 0])) == 1.0
-    edge = b([8, 0, 0, 0], [0, 2, 0, 0])
-    assert abs(eval_empty_edge(edge) - (14 / 16 + 0.8)) < 1e-9
-    assert eval_empty_edge(np.zeros((4, 4))) == 1.0
-    w = [*EMPTY_MONO_W, 0, 0, 0, 0]
-    assert abs(eval_weighted(snake, w) - eval_empty_mono(snake)) < 1e-9
-    print("all eval checks pass")

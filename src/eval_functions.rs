@@ -3,10 +3,13 @@
 use crate::game::{self, Board, transpose};
 use std::sync::{LazyLock, OnceLock};
 
+const EMPTY_MONO_W: (f64,f64) = (1.0, 5.0);
 // Evals run at every leaf of the search, so the row-based ones read precomputed per-row tables:
 // one entry for each of the 65536 possible rows, built on first use.
 fn row_table<T>(f: impl Fn([u64; 4]) -> T) -> Vec<T> {
-    (0..65536u64).map(|r| f([r & 0xF, (r >> 4) & 0xF, (r >> 8) & 0xF, r >> 12])).collect()
+    (0..65536u64)
+        .map(|r| f([r & 0xF, (r >> 4) & 0xF, (r >> 8) & 0xF, r >> 12]))
+        .collect()
 }
 
 fn rows(board: Board) -> [usize; 4] {
@@ -18,8 +21,14 @@ fn tile(k: u64) -> u32 {
 }
 
 // greedy score of a row: sum of (k-1)*2^k over its tiles
-static GREEDY_ROW: LazyLock<Vec<u32>> =
-    LazyLock::new(|| row_table(|c| c.iter().filter(|&&k| k > 1).map(|&k| ((k - 1) << k) as u32).sum()));
+static GREEDY_ROW: LazyLock<Vec<u32>> = LazyLock::new(|| {
+    row_table(|c| {
+        c.iter()
+            .filter(|&&k| k > 1)
+            .map(|&k| ((k - 1) << k) as u32)
+            .sum()
+    })
+});
 // monotonic pairs in a line (0..3), for whichever direction fits better
 fn mono_line(c: [u64; 4]) -> u8 {
     let up = (0..3).filter(|&i| c[i] <= c[i + 1]).count();
@@ -51,7 +60,11 @@ fn mono_penalty_line(c: [u64; 4]) -> f64 {
     let r = c.map(|k| (k as f64).powf(MONO_POW));
     let (mut up, mut down) = (0.0, 0.0); // cost of breaking a rising / falling order
     for i in 0..3 {
-        if r[i] > r[i + 1] { up += r[i] - r[i + 1] } else { down += r[i + 1] - r[i] }
+        if r[i] > r[i + 1] {
+            up += r[i] - r[i + 1]
+        } else {
+            down += r[i + 1] - r[i]
+        }
     }
     f64::min(up, down)
 }
@@ -59,8 +72,6 @@ static MONO_PENALTY_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| row_table(mono_pe
 // a line's penalty is at most half its total |rank^P| change, 3 * 15^P / 2; 8 lines on the board
 static MONO_PENALTY_MAX: LazyLock<f64> = LazyLock::new(|| 8.0 * 1.5 * 15f64.powf(MONO_POW));
 
-// eval_empty_mono weights: (empty, monotonicity), each part scaled to 0..1 before weighting
-pub const EMPTY_MONO_W: (f64, f64) = (1.0, 5.0);
 // Composite table: a board row's whole contribution (its empty cells + its monotonicity) in one lookup.
 // Columns only add monotonicity, since their empty cells were already counted in the rows.
 static EMPTY_MONO_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| {
@@ -72,12 +83,13 @@ static EMPTY_MONO_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| {
 static EMPTY_MONO_COL: LazyLock<Vec<f64>> =
     LazyLock::new(|| row_table(|c| EMPTY_MONO_W.1 * mono_line(c) as f64 / 24.0));
 // total tile value in a row, and the value of just its two end cells (the edge cells of a middle row)
-static VALUE_ROW: LazyLock<Vec<u32>> = LazyLock::new(|| row_table(|c| c.iter().map(|&k| tile(k)).sum()));
+static VALUE_ROW: LazyLock<Vec<u32>> =
+    LazyLock::new(|| row_table(|c| c.iter().map(|&k| tile(k)).sum()));
 static ENDS_ROW: LazyLock<Vec<u32>> = LazyLock::new(|| row_table(|c| tile(c[0]) + tile(c[3])));
 
 // sweep different evaluation functions
-// 
-// 
+//
+//
 
 // S: tiles should line up from largest to smallest along a snake path that winds through the board
 // from the top-left corner: row 0 left->right, row 1 right->left, row 2 left->right, row 3 right->left.
@@ -169,12 +181,126 @@ pub fn eval_empty_edge(board: game::Board) -> f64 {
     let edge_share = if total == 0.0 { 0.0 } else { edge / total };
     eval_empty_tiles(board) / 16.0 + edge_share
 }
+// Heuristic from macroxue/2048-ai (node.h, BuildScoreMap + Evaluate), reimplemented here from its formula.
+// Rewards every row and column for decreasing away from the top-left corner. With t(r) = r * 2^r for a
+// tile of rank r, a line [c0, c1, c2, c3] (c0 = left end for rows, top end for columns) scores
+//   t(c0) + for each neighbour pair (a, b):  a >= b ? a + b : (a - b) * 12   (+ a more if a == b)
+// so steps down earn points, steps up cost 12x their size, and equal neighbours get a merge bonus.
+fn macroxue_line(c: [u64; 4]) -> i64 {
+    let t = c.map(|r| (r << r) as i64);
+    let mut score = t[0];
+    for i in 0..3 {
+        let (a, b) = (t[i], t[i + 1]);
+        score += if a >= b { a + b } else { (a - b) * 12 };
+        if a == b {
+            score += a;
+        }
+    }
+    score
+}
+// Their score can go negative, but our search scores a lost game 0 and needs evals >= 0, so every line
+// is shifted up by the lowest score any line can have. Same constant on every board, so the same moves.
+static MACROXUE_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| {
+    let raw = row_table(macroxue_line);
+    let lowest = *raw.iter().min().unwrap();
+    raw.iter().map(|&s| (s - lowest) as f64).collect()
+});
+pub fn eval_macroxue(board: game::Board) -> f64 {
+    let t = &*MACROXUE_ROW;
+    let lines = rows(board).into_iter().chain(rows(transpose(board)));
+    lines.map(|r| t[r]).sum()
+}
+
+// Heuristic from game-difficulty/2048EndgameTablebase (native_core/src/AIPlayer.cpp: TILE_WEIGHT_MAP,
+// diffs_evaluation_func, init_evaluate_tables, AIPlayer::evaluate), ported line for line.
+// Left out because they belong to that AI's wider machinery, not the formula: masking big tiles as 0xF
+// placeholders before searching, the score-table edits made during play (update_specific_scores), and
+// check_corner (only used when its Python driver sets do_check).
+//
+// Tile weights grow like the tile up to 128, then flatten out: past 256 bigger tiles count about the same.
+const TABLEBASE_WEIGHT: [i32; 16] = [0, 2, 4, 8, 16, 32, 64, 128, 248, 388, 488, 518, 519, 519, 519, 520];
+
+// Score of one line of tile weights `w` (their diffs_evaluation_func): the better of two ideas, / 4.
+fn tablebase_line(w: [i32; 4]) -> i32 {
+    // dpdf: reward the line getting smaller from w[0] on, punish steps that go up
+    let mut score_dpdf = w[0];
+    for x in 0..3 {
+        if w[x] < w[x + 1] {
+            if w[x] > 400 {
+                score_dpdf += (w[x] << 1) + (w[x + 1] - w[x]) * x as i32;
+            } else if w[x] > 300 && x == 1 && w[0] > w[1] {
+                score_dpdf += w[x] << 1;
+            } else {
+                score_dpdf -= (w[x + 1] - w[x]) << 3;
+                score_dpdf -= w[x + 1] * 3;
+                if x < 2 && w[x + 2] < w[x + 1] && w[x + 1] > 30 {
+                    score_dpdf -= 80.max(w[x + 1]);
+                }
+            }
+        } else if x < 2 {
+            score_dpdf += w[x + 1] + w[x]; // falling (or equal) step: reward
+        } else {
+            score_dpdf += ((w[x + 1] + w[x]) as f64 * 0.5) as i32;
+        }
+    }
+    if w[0] > 400 && w[1] > 300 && w[2] > 200 && w[2] > w[3] && w[3] < 300 {
+        score_dpdf += w[3] >> 2;
+    }
+
+    // t: reward big tiles at BOTH ends of the line (a "T" shape)
+    let score_t = if w[0].min(w[3]) < 32 {
+        -16384
+    } else if (w[0] < w[1] && w[0] < 400) || (w[3] < w[2] && w[3] < 400) {
+        -(w[1].max(w[2]) * 10)
+    } else {
+        let t = (w[0] as f64 * 1.8 + w[3] as f64 * 1.8) + w[1].max(w[2]) as f64 * 1.5 + 160.min(w[1].min(w[2])) as f64 * 2.5;
+        (t as i32) - if w[1].min(w[2]) < 8 { 60 } else { 0 }
+    };
+
+    // small penalty for a big tile with almost nothing behind it
+    let zero_count = w.iter().filter(|&&v| v == 0).count();
+    let sum_123 = w[1] + w[2] + w[3];
+    let penalty = if w[0] > 100 && ((zero_count > 1 && sum_123 < 32) || sum_123 < 12) { 4 } else { 0 };
+
+    score_dpdf.max(score_t) / 4 - penalty
+}
+
+// Per row: (score read one way, score read the other way), like their _diffs_merged d1 / d2.
+// Their scores go negative but our search scores a lost game 0 and needs evals >= 0, so every entry
+// is shifted up by the lowest entry. Each board sums 4 entries per direction, so every board moves up
+// by the same amount and the eval picks the same moves.
+static TABLEBASE_ROW: LazyLock<Vec<(f64, f64)>> = LazyLock::new(|| {
+    let raw = row_table(|c| {
+        let w = c.map(|r| TABLEBASE_WEIGHT[r as usize]);
+        let rev = [w[3], w[2], w[1], w[0]];
+        (tablebase_line(w), tablebase_line(rev))
+    });
+    let lowest = raw.iter().map(|&(a, b)| a.min(b)).min().unwrap();
+    raw.iter().map(|&(a, b)| ((a - lowest) as f64, (b - lowest) as f64)).collect()
+});
+
+// Their AIPlayer::evaluate: rows and columns each pick their better reading direction for the whole
+// board (not line by line), so big tiles can go in any corner.
+pub fn eval_tablebase(board: game::Board) -> f64 {
+    let t = &*TABLEBASE_ROW;
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+    for r in rows(board) {
+        x1 += t[r].0;
+        x2 += t[r].1;
+    }
+    for r in rows(transpose(board)) {
+        y1 += t[r].0;
+        y2 += t[r].1;
+    }
+    f64::max(x1, x2) + f64::max(y1, y2)
+}
+
 pub fn eval_none(_board: game::Board) -> f64 {
     return 0.0;
 }
 
 // The hand-made evals by name: the sweep plays all of them, and `watch` in main.rs picks one by name.
-pub const EVALS: [(&str, crate::expectimax_solver::Eval); 8] = [
+pub const EVALS: [(&str, crate::expectimax_solver::Eval); 10] = [
     ("eval_none", eval_none),
     // ("eval_empty_tiles", eval_empty_tiles),
     ("eval_greedy", eval_greedy),
@@ -184,10 +310,19 @@ pub const EVALS: [(&str, crate::expectimax_solver::Eval); 8] = [
     ("eval_empty_edge", eval_empty_edge),
     ("eval_snake", eval_snake),
     ("eval_mono_penalty", eval_mono_penalty),
+    ("eval_macroxue", eval_macroxue),
+    ("eval_tablebase", eval_tablebase),
 ];
 
 // Features for the weighted eval that CMA-ES tunes, each scaled to 0..1 so the weights are comparable.
-pub const FEATURE_NAMES: [&str; 6] = ["empty", "monotonicity", "edge_share", "snake", "uniformity", "mono_penalty"];
+pub const FEATURE_NAMES: [&str; 6] = [
+    "empty",
+    "monotonicity",
+    "edge_share",
+    "snake",
+    "uniformity",
+    "mono_penalty",
+];
 pub type Weights = [f64; FEATURE_NAMES.len()];
 
 pub fn features(board: Board) -> Weights {
@@ -204,7 +339,11 @@ pub fn features(board: Board) -> Weights {
 
 // Weights are used as |w|: features are >= 0, so the eval stays >= 0, which max_value's lost-game 0 needs.
 pub fn eval_weighted(board: Board, w: &Weights) -> f64 {
-    features(board).iter().zip(w).map(|(f, w)| f * w.abs()).sum()
+    features(board)
+        .iter()
+        .zip(w)
+        .map(|(f, w)| f * w.abs())
+        .sum()
 }
 
 // Weights for eval_tuned, set once from the command line; a global so eval_tuned fits the plain `Eval` fn type.
@@ -222,8 +361,16 @@ mod tests {
     fn empty_mono_is_a_weighted_point() {
         // cmaes::tune starts from this point, so it must really be eval_empty_mono
         let w = [EMPTY_MONO_W.0, EMPTY_MONO_W.1, 0.0, 0.0, 0.0, 0.0];
-        for b in [0x3211u64, 0x0123_4567_89AB_CDEF, 0x1000_0F00_0010_0001, 0x1212_2121_1212_2121] {
-            assert!((eval_weighted(b, &w) - eval_empty_mono(b)).abs() < 1e-9, "{b:x}");
+        for b in [
+            0x3211u64,
+            0x0123_4567_89AB_CDEF,
+            0x1000_0F00_0010_0001,
+            0x1212_2121_1212_2121,
+        ] {
+            assert!(
+                (eval_weighted(b, &w) - eval_empty_mono(b)).abs() < 1e-9,
+                "{b:x}"
+            );
         }
     }
 
@@ -236,6 +383,31 @@ mod tests {
         // row 0 = [1,3,1,3] zigzag: 2 of 3 pairs fit at best; columns stay monotonic
         assert_eq!(eval_monotonicity(0x3131), 23.0);
         assert_eq!(eval_uniformity(0), 0.0);
+    }
+
+    #[test]
+    fn macroxue_matches_hand_count() {
+        // ranks [2,1,0,0] -> t = [8,2,0,0]: 8 + (8+2) + (2+0) + (0+0, equal so +0) = 20
+        assert_eq!(macroxue_line([2, 1, 0, 0]), 20);
+        // ranks [0,1,0,0] -> t = [0,2,0,0]: 0 + (0-2)*12 + (2+0) + 0 = -22
+        assert_eq!(macroxue_line([0, 1, 0, 0]), -22);
+        // equal neighbours [1,1]: t = [2,2]: 2 + (2+2) + 2 bonus + (2+0) + 0 = 10
+        assert_eq!(macroxue_line([1, 1, 0, 0]), 10);
+        // a 1024 in the top-left corner beats the same tile in the top-right corner
+        assert!(eval_macroxue(0xA) > eval_macroxue(0xA000));
+        assert!(eval_macroxue(0x0123_4567_89AB_CDEF) >= 0.0);
+    }
+
+    #[test]
+    fn tablebase_matches_hand_count() {
+        // weights [128,64,0,0]: dpdf = 128 + (64+128) + (0+64) + (0+0)*0.5 = 384; t = -16384 (an end < 32);
+        // zero_count 2, sum_123 = 64 -> no penalty. max(384, -16384) / 4 = 96
+        assert_eq!(tablebase_line([128, 64, 0, 0]), 96);
+        // all empty: dpdf 0, t -16384 -> 0 / 4 = 0
+        assert_eq!(tablebase_line([0, 0, 0, 0]), 0);
+        // mirror boards score the same: each axis picks its better direction
+        assert_eq!(eval_tablebase(0x0000_0000_0000_00A9), eval_tablebase(0x0000_0000_0000_9A00));
+        assert!(eval_tablebase(0x0123_4567_89AB_CDEF) >= 0.0);
     }
 
     #[test]
@@ -269,13 +441,23 @@ mod table_tests {
     }
     // the original loop versions, kept here as references
     fn greedy_ref(b: Board) -> f64 {
-        (0..16).map(|i| (b >> (4 * i)) & 0xF).filter(|&k| k > 1).map(|k| ((k - 1) << k) as f64).sum()
+        (0..16)
+            .map(|i| (b >> (4 * i)) & 0xF)
+            .filter(|&k| k > 1)
+            .map(|k| ((k - 1) << k) as f64)
+            .sum()
     }
     fn mono_ref(b: Board) -> f64 {
         let mut total = 0;
         for line in 0..4 {
             for is_col in [false, true] {
-                let at = |i| if is_col { cell(b, i, line) } else { cell(b, line, i) };
+                let at = |i| {
+                    if is_col {
+                        cell(b, i, line)
+                    } else {
+                        cell(b, line, i)
+                    }
+                };
                 let (mut up, mut down) = (0, 0);
                 for i in 0..3 {
                     up += (at(i) <= at(i + 1)) as u32;
@@ -318,7 +500,8 @@ mod table_tests {
             assert_eq!(eval_monotonicity(b), mono_ref(b), "{b:x}");
             assert_eq!(eval_empty_edge(b), edge_ref(b), "{b:x}");
             // the composite table adds in a different order than the formula, so allow rounding error
-            let em = EMPTY_MONO_W.0 * eval_empty_tiles(b) / 16.0 + EMPTY_MONO_W.1 * mono_ref(b) / 24.0;
+            let em =
+                EMPTY_MONO_W.0 * eval_empty_tiles(b) / 16.0 + EMPTY_MONO_W.1 * mono_ref(b) / 24.0;
             assert!((eval_empty_mono(b) - em).abs() < 1e-12, "{b:x}");
         }
     }
@@ -343,15 +526,38 @@ mod snake_tests {
     #[test]
     fn snake_prefers_the_chain() {
         // a perfect snake from the top-left corner
-        let snake = board([[2048, 1024, 512, 256], [16, 32, 64, 128], [0, 0, 0, 0], [0, 0, 0, 0]]);
+        let snake = board([
+            [2048, 1024, 512, 256],
+            [16, 32, 64, 128],
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+        ]);
         // the same tiles, rows monotonic but the second row doesn't continue the chain
-        let broken = board([[2048, 1024, 512, 256], [128, 64, 32, 16], [0, 0, 0, 0], [0, 0, 0, 0]]);
+        let broken = board([
+            [2048, 1024, 512, 256],
+            [128, 64, 32, 16],
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+        ]);
         assert!(eval_snake(snake) > eval_snake(broken));
         // the same snake built in the wrong corner scores far lower
-        let other_corner = board([[0, 0, 0, 0], [0, 0, 0, 0], [128, 64, 32, 16], [256, 512, 1024, 2048]]);
+        let other_corner = board([
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+            [128, 64, 32, 16],
+            [256, 512, 1024, 2048],
+        ]);
         assert!(eval_snake(snake) > 10.0 * eval_snake(other_corner));
         // one tile in the top-left corner: all value at the head of the path
-        assert_eq!(eval_snake(board([[8, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]])), 1.0);
+        assert_eq!(
+            eval_snake(board([
+                [8, 0, 0, 0],
+                [0, 0, 0, 0],
+                [0, 0, 0, 0],
+                [0, 0, 0, 0]
+            ])),
+            1.0
+        );
         assert_eq!(eval_snake(0), 0.0);
     }
 }
