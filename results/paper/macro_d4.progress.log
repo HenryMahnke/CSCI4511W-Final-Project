@@ -1,0 +1,43 @@
+D1: 50 games × 1 strategies, first seed 100001
+50 scheduled before resume, 6 threads, cutoff 0.0001
+macro_d4
+D1 macro_d4: 50 remaining of 50
+D1 macro_d4: 10/50 new games in 0.0s
+D1 macro_d4: 20/50 new games in 0.0s
+D1 macro_d4: 30/50 new games in 0.0s
+D1 macro_d4: 40/50 new games in 0.0s
+D1 macro_d4: 50/50 new games in 0.0s
+D2: 50 games × 1 strategies, first seed 100001
+50 scheduled before resume, 6 threads, cutoff 0.0001
+macro_d4
+D2 macro_d4: 50 remaining of 50
+D2 macro_d4: 10/50 new games in 0.1s
+D2 macro_d4: 20/50 new games in 0.2s
+D2 macro_d4: 30/50 new games in 0.2s
+D2 macro_d4: 40/50 new games in 0.3s
+D2 macro_d4: 50/50 new games in 0.3s
+D3: 50 games × 1 strategies, first seed 100001
+50 scheduled before resume, 6 threads, cutoff 0.0001
+macro_d4
+D3 macro_d4: 50 remaining of 50
+D3 macro_d4: 10/50 new games in 1.8s
+D3 macro_d4: 20/50 new games in 3.1s
+D3 macro_d4: 30/50 new games in 4.5s
+D3 macro_d4: 40/50 new games in 6.1s
+D3 macro_d4: 50/50 new games in 7.7s
+D4: 50 games × 1 strategies, first seed 100001
+50 scheduled before resume, 6 threads, cutoff 0.0001
+macro_d4
+D4 macro_d4: 50 remaining of 50
+D4 macro_d4: 10/50 new games in 20.8s
+D4 macro_d4: 20/50 new games in 41.9s
+D4 macro_d4: 30/50 new games in 60.7s
+D4 macro_d4: 40/50 new games in 84.7s
+D4 macro_d4: 50/50 new games in 103.7s
+D5: 50 games × 1 strategies, first seed 100001
+50 scheduled before resume, 6 threads, cutoff 0.0001
+macro_d4
+D5 macro_d4: 50 remaining of 50
+D5 macro_d4: 10/50 new games in 130.9s
+D5 macro_d4: 20/50 new games in 253.1s
+D5 macro_d4: 30/50 new games in 378.8s

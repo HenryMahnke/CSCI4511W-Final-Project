@@ -1,10 +1,8 @@
 {
     "venvPath": ".",
     "venv": ".venv",
-    // numpy's stubs type array indexing/iteration as Any and matplotlib's take untyped **kwargs,
-    // so these two rules flag library types, not ours
+    "extraPaths": ["python_code"],
     "reportAny": false,
     "reportUnknownMemberType": false,
-    // matplotlib calls return artists nobody needs; flagging each one is noise
     "reportUnusedCallResult": false
 }

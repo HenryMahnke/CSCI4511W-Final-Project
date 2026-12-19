@@ -1,3 +1,5 @@
+// This file was written by Claude Opus 5.5, and reviewed.
+
 // This file calculates statistics related to how many leaves are actually
 // explored in reality when running our expectimax algorithm, with the cutoff 
 // Typical expectimax balloons to an insane number of leaves that need to be 

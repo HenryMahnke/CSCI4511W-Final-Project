@@ -1,0 +1,85 @@
+strategy=macro_d4 depth=4 games=50 cutoff=0.0001 optimizer_seed=24301 generations=40
+Replaying 16000 saved games from results/paper_pilot_d4/macro_d4.training
+
+gen 1/40: best mean score 127796, best up_penalty=20.286 merge=0.984 corner=1.061 rank_pow=1.700
+
+gen 2/40: best mean score 143934, best up_penalty=15.986 merge=1.184 corner=0.926 rank_pow=1.339
+
+gen 3/40: best mean score 128167, best up_penalty=7.735 merge=2.033 corner=1.010 rank_pow=1.010
+
+gen 4/40: best mean score 134167, best up_penalty=8.689 merge=1.074 corner=1.187 rank_pow=0.797
+
+gen 5/40: best mean score 132726, best up_penalty=6.251 merge=1.037 corner=1.270 rank_pow=0.866
+
+gen 6/40: best mean score 126019, best up_penalty=10.522 merge=0.552 corner=0.920 rank_pow=0.860
+
+gen 7/40: best mean score 122183, best up_penalty=11.165 merge=0.581 corner=0.754 rank_pow=0.828
+
+gen 8/40: best mean score 120327, best up_penalty=12.554 merge=0.580 corner=1.045 rank_pow=1.028
+
+gen 9/40: best mean score 125939, best up_penalty=7.326 merge=0.797 corner=0.838 rank_pow=1.008
+
+gen 10/40: best mean score 130740, best up_penalty=5.631 merge=0.677 corner=1.336 rank_pow=0.798
+
+gen 11/40: best mean score 132221, best up_penalty=8.252 merge=0.602 corner=0.570 rank_pow=0.605
+
+gen 12/40: best mean score 134102, best up_penalty=5.840 merge=0.792 corner=1.077 rank_pow=0.552
+
+gen 13/40: best mean score 132634, best up_penalty=3.355 merge=1.094 corner=0.836 rank_pow=0.453
+
+gen 14/40: best mean score 127378, best up_penalty=2.907 merge=1.813 corner=1.450 rank_pow=0.400
+
+gen 15/40: best mean score 133470, best up_penalty=4.007 merge=1.572 corner=1.413 rank_pow=0.698
+
+gen 16/40: best mean score 131512, best up_penalty=4.030 merge=1.575 corner=0.980 rank_pow=0.455
+
+gen 17/40: best mean score 138548, best up_penalty=4.887 merge=1.660 corner=1.096 rank_pow=0.683
+
+gen 18/40: best mean score 135781, best up_penalty=5.382 merge=1.552 corner=1.175 rank_pow=0.753
+
+gen 19/40: best mean score 133854, best up_penalty=3.306 merge=1.824 corner=1.711 rank_pow=0.690
+
+gen 20/40: best mean score 138541, best up_penalty=4.407 merge=2.209 corner=1.714 rank_pow=0.570
+
+gen 21/40: best mean score 139318, best up_penalty=3.445 merge=1.686 corner=1.482 rank_pow=0.620
+
+gen 22/40: best mean score 154928, best up_penalty=2.759 merge=2.447 corner=1.614 rank_pow=0.455
+
+gen 23/40: best mean score 141763, best up_penalty=3.395 merge=1.970 corner=1.422 rank_pow=0.541
+
+gen 24/40: best mean score 130965, best up_penalty=3.616 merge=1.521 corner=1.181 rank_pow=0.541
+
+gen 25/40: best mean score 139012, best up_penalty=3.255 merge=1.577 corner=1.394 rank_pow=0.528
+
+gen 26/40: best mean score 137552, best up_penalty=3.595 merge=1.725 corner=1.093 rank_pow=0.571
+
+gen 27/40: best mean score 145943, best up_penalty=2.744 merge=1.469 corner=1.018 rank_pow=0.452
+
+gen 28/40: best mean score 150134, best up_penalty=2.592 merge=1.602 corner=1.176 rank_pow=0.496
+
+gen 29/40: best mean score 143370, best up_penalty=3.576 merge=1.535 corner=0.952 rank_pow=0.545
+
+gen 30/40: best mean score 142910, best up_penalty=3.675 merge=1.233 corner=0.644 rank_pow=0.493
+
+gen 31/40: best mean score 144832, best up_penalty=3.373 merge=1.480 corner=0.915 rank_pow=0.506
+
+gen 32/40: best mean score 149452, best up_penalty=4.099 merge=1.440 corner=0.683 rank_pow=0.620
+
+gen 33/40: best mean score 140785, best up_penalty=4.011 merge=1.323 corner=0.739 rank_pow=0.615
+
+gen 34/40: best mean score 137804, best up_penalty=4.725 merge=1.314 corner=0.892 rank_pow=0.660
+
+gen 35/40: best mean score 141340, best up_penalty=3.796 merge=1.506 corner=1.013 rank_pow=0.586
+
+gen 36/40: best mean score 152338, best up_penalty=2.838 merge=1.433 corner=1.057 rank_pow=0.477
+
+gen 37/40: best mean score 149871, best up_penalty=3.620 merge=1.633 corner=1.211 rank_pow=0.555
+
+gen 38/40: best mean score 142631, best up_penalty=3.447 merge=1.985 corner=1.214 rank_pow=0.563
+
+gen 39/40: best mean score 136113, best up_penalty=2.270 merge=2.197 corner=1.615 rank_pow=0.427
+
+gen 40/40: best mean score 141244, best up_penalty=2.297 merge=2.349 corner=1.549 rank_pow=0.408
+stopped: [MaxGenerations]
+final mean params: up_penalty=2.496 merge=2.197 corner=1.492 rank_pow=0.445
+Saved results/paper_pilot_d4/macro_d4.fit

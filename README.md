@@ -16,9 +16,9 @@ This project uses rust, you will need rust on your system, at the start of each 
 
 
 to run the python version of the code simply: 
-`uv run expectimax_solver.py`
+`uv run python_code/expectimax_solver.py`
 or to play on your own run
-`uv run game2048.py`
+`uv run python_code/game2048.py`
 
 
 to run the rust code:
@@ -31,11 +31,128 @@ the experiments are packaged as separate binaries that can be run as follows:
 in the paper there is reference the empirical number of leaves at each layer. To validate this experiment you may run 
 `cargo run --release --bin leaves`
 
-to run the evaluation function sweep which produces the results for the different games, and determining the scores and statistics associated with the evaluation functions, run 
-`cargo run --release --bin evaluation_function_sweep`
+the evaluation function sweep, which produces the scores and statistics for every evaluation function in the paper, is `final_sweep`; see [Paper sweep](#paper-sweep) and [Final experiments](#final-experiments) below.
 
 as a side experiment we experimented with the meta optimization framework of feature tuning through cmaes, which tunes the weights of different objective function to maximize score.
 
+
+## Paper sweep
+
+`./run_paper.sh` ran every evaluator at depths 1–8 with 50 matched seeds per evaluator and saved the games
+in `results/paper/` (see its README). That sweep is complete; the sources have changed since, so the script
+now refuses to resume into that folder (use a new `--output` for a fresh run).
+Run `.venv/bin/python python_code/plot_paper.py` to regenerate the figures into `plots/paper/`.
+
+## Final experiments
+
+Build once from the repository root. The preview lists planned games before
+subtracting any completed seeds. Running without arguments prints help.
+
+```bash
+cargo build --release --bin final_sweep
+bin=target/release/final_sweep
+$bin main --dry-run
+$bin --list
+```
+
+For a quick check, keep pilot seeds and output separate from the final data.
+
+```bash
+$bin main --depth 2 --games 5 --seed-start 1 --output results/pilot
+$bin report --output results/pilot
+```
+
+For the full experiment, run these stages in order. The deep stage is optional.
+Use `uv sync` for the plotting dependencies.
+
+```bash
+$bin main
+$bin report
+$bin deep
+$bin report
+```
+
+| Stage | Depth | Games per strategy | Strategies |
+| --- | --- | --- | --- |
+| main | 1, 2, 3 | 500 each | All 14 evaluators, plus random legal play once at D1 |
+| main | 4, 5, 6 | 300, 200, 100 | All 14 evaluators |
+| deep | 7, 8 | 50, 30 | Empty + mono, mono penalty, Macroxue, tuned weighted, D2-tuned Macroxue |
+
+The main sweep schedules 29,900 games. Deep adds 400. The controls include
+empty tiles alone, equal weights on all six features and a constant-zero
+evaluator with deterministic tie-breaking. To run a subset, use for example
+`$bin main --depth 4 --evals eval_empty_mono,eval_macroxue --games 100`.
+Running the full stage later fills missing games. Smaller requests leave
+existing rows in place and reports include every saved game.
+
+### Tuning and transfer
+
+`eval_tuned` uses the six fixed weights from the original sweep, and
+`macro_d2` uses the four D2 values recorded in `results_for_macroxue.md`.
+To refit `macro_d2`, run `$bin train --depth 2` **before** main in a new output directory.
+For the transfer experiment with the supplied D2 fit, run the following.
+
+```bash
+$bin train --depth 1
+$bin train --depth 3
+$bin train --depth 4
+$bin transfer
+$bin report
+```
+
+Training defaults to 50 games per candidate and 40 generations for Macroxue
+or 100 for weighted features. Use `--gens`, `--games` and `--optimizer-seed`
+to override them. Use a separate `--output` for each independent fit.
+Training seeds start at 2^32. A completed fit is saved automatically.
+Transfer evaluates
+all four fits and original Macroxue at D1–D6, sharing completed cells with main.
+
+### Resuming CMA-ES
+
+Press Ctrl+C to stop. Repeat the same command with the same output directory
+to resume either tuner. Increase the total generation target to extend a run.
+
+```bash
+$bin train --depth 4 --gens 40
+$bin train --depth 4 --gens 80
+```
+
+The second command targets 80 generations total. Normal CMA-ES stopping
+criteria still apply. Extend a fit before using that strategy in a sweep.
+Once evaluation has recorded its parameters, the directory keeps them fixed.
+
+Keep the `*.training` log and the rest of the output directory together.
+Each game appends its score, generation, exact candidate bits and game seed.
+On restart the seeded optimizer rebuilds its state using those scores.
+Only unfinished games need to run again. While a `.pending` marker exists,
+evaluation of that fit is blocked until training finishes. Keep the same
+source, seed, depth, games per candidate and cutoff. Older runs without
+checkpoint logs cannot be resumed.
+
+The standalone `cmaes_macroxue` binary also resumes
+automatically using its own logs under `results/cmaes/`.
+
+### Resuming and interpreting results
+
+Results default to `results/final/d<depth>/<strategy>.csv`. Each completed
+game is appended immediately. Rerun the same command after interruption.
+The runner checks seeds, settings, source snapshots and parameter files,
+and records commands and Git revisions in `runs.log`. Keep the same
+`--threads` (default available CPUs), `--seed-start` (100001), build profile
+and `--cutoff` (0.0001) within one output directory. Use a new directory
+when changing these. The same seed gives common RNG inputs across strategies,
+though boards and spawn locations can diverge.
+
+`report` regenerates `summary/` from saved CSVs, including partial batches.
+Check sample counts before publication. Scores and paired differences use
+95% percentile bootstrap intervals (10,000 draws, fixed RNG seed).
+`comparisons.csv` subtracts B from A on shared seeds only. Intervals are
+per comparison without a multiple-testing adjustment. Tile reach uses 95%
+Wilson intervals. Transfer percentages compare means on shared seeds.
+Compute rates use total leaves, moves and elapsed decision time, excluding
+game setup, applying moves and spawning. Parallel latency depends on CPU
+contention and the boards visited. For fixed-board single-thread comparisons
+see `cargo run --release --bin benchmark_speed`.
 
 ## Attribution
 

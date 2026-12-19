@@ -1,3 +1,5 @@
+//This file was written by Claude Opus 5.5
+
 // Ported from nneonneo/2048-ai (C++, Copyright (c) 2014-2019 Robert Xiao and contributors, MIT License):
 // https://github.com/nneonneo/2048-ai. See the Attribution section of README.md for what came from it
 // and the full license notice.
@@ -225,7 +227,7 @@ pub fn summarize(name: &str, depth: u32, cutoff: f64, results: &[(u64, u64, u64)
     let n = results.len() as f64;
     let mean = scores.iter().sum::<u64>() as f64 / n;
     let mid = scores.len() / 2;
-    // even count: average the two middle games (same as numpy's median in plot_results.py)
+    // even count: average the two middle games (same as numpy's median)
     let median = if scores.len() % 2 == 0 { (scores[mid - 1] + scores[mid]) as f64 / 2.0 } else { scores[mid] as f64 };
     let mut out = format!(
         "{name} (depth {depth}, cutoff {cutoff}, {} games, {secs:.0}s): mean score {mean:.0}, median {median}, min {}, max {}\n",

@@ -1,23 +1,29 @@
+// This file was written by Henry Mahnke, with assistance for input handling from Claude Opus 5.5
+// 
 // `cargo run`: a menu to play 2048 yourself, or watch the expectimax AI play it
-// (depth 8, eval_empty_mono, as fast as it can move).
-// Experiments are their own binaries in src/bin: evaluation_function_sweep, cmaes_tune, leaves.
+// (eval_macroxue, or a replay of the macro_d2 32768 game).
+// Experiments are their own binaries in src/bin: final_sweep (the paper's sweep), cmaes_macroxue, leaves.
 
-use final_project::eval_functions::eval_macroxue;
+use final_project::eval_functions::{eval_macroxue, eval_macroxue_with, macroxue_table};
 use final_project::expectimax_solver::best_move;
 use final_project::game::{Game, Move};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const DEPTH: u32 = 6;
+const DEPTH: u32 = 9;
 const CUTOFF: f64 = 1e-4; // same as the experiments
+// macro_d2 weights and the seed of its 32768 game at depth 8 in results/paper/d8/macro_d2.csv
+const D2: [f64; 4] = [0.3916, 1.3668, 1.2541, 0.5285];
+const REPLAY_SEED: u64 = 100010;
 
 fn main() {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64;
     clear();
     println!("2048\n");
     println!("  1) play it yourself");
-    println!("  2) watch the AI play (expectimax, depth {DEPTH}, eval_empty_mono)");
+    println!("  2) watch the AI play (expectimax, depth {DEPTH}, eval_macroxue)");
+    println!("  3) replay the macro_d2 32768 game (depth 8, seed {REPLAY_SEED})");
     println!("  q) quit");
     let choice = {
         let _raw = RawMode::on();
@@ -25,7 +31,11 @@ fn main() {
     };
     match choice {
         Some(b'1') => play_yourself(seed),
-        Some(b'2') => watch(new_game(seed)),
+        Some(b'2') => watch(new_game(seed), "eval_macroxue", DEPTH, eval_macroxue),
+        Some(b'3') => {
+            let t = macroxue_table(&D2);
+            watch(new_game(REPLAY_SEED), "macro_d2", 8, |b| eval_macroxue_with(b, &t))
+        }
         _ => {}
     }
 }
@@ -55,7 +65,7 @@ fn play_yourself(seed: u64) {
             Some(b'd') => Move::Right,
             Some(b'h') => {
                 drop(_raw); // back to a normal terminal, so ctrl+c can stop the AI
-                return watch(game);
+                return watch(game, "eval_macroxue", DEPTH, eval_macroxue);
             }
             Some(b'q') | Some(3) | None => return, // 3 = ctrl+c, which raw mode delivers as a key
             _ => continue,
@@ -70,20 +80,20 @@ fn play_yourself(seed: u64) {
 }
 
 // expectimax_solver::play from `game`'s current board, redrawing it in place after every move
-fn watch(mut game: Game) {
+fn watch(mut game: Game, name: &str, depth: u32, eval: impl Fn(u64) -> f64) {
     let (mut moves, start) = (0, Instant::now());
     loop {
         clear();
-        println!("eval_macroxue, depth {DEPTH}: move {moves}, {:.1}s", start.elapsed().as_secs_f64());
+        println!("{name}, depth {depth}: move {moves}, score {}, {:.1}s", game.score, start.elapsed().as_secs_f64());
         game.print();
-        let Some(m) = best_move(&game, game.board, DEPTH, eval_macroxue, CUTOFF) else { break };
+        let Some(m) = best_move(&game, game.board, depth, &eval, CUTOFF) else { break };
         let (b, s) = game.result(game.board, m);
         game.board = b;
         game.score += s;
         game.spawn_random();
         moves += 1;
     }
-    println!("game over after {moves} moves");
+    println!("game over after {moves} moves, score {}", game.score);
 }
 
 // clear the terminal so the board redraws in place

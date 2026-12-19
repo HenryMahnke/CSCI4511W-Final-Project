@@ -1,3 +1,5 @@
+//This file was written by Claude Opus 5.5 and reviewed
+
 // Evaluation functions for the expectimax leaves: each scores a board, higher = better.
 
 use crate::game::{self, Board, transpose};
@@ -186,29 +188,50 @@ pub fn eval_empty_edge(board: game::Board) -> f64 {
 // tile of rank r, a line [c0, c1, c2, c3] (c0 = left end for rows, top end for columns) scores
 //   t(c0) + for each neighbour pair (a, b):  a >= b ? a + b : (a - b) * 12   (+ a more if a == b)
 // so steps down earn points, steps up cost 12x their size, and equal neighbours get a merge bonus.
-fn macroxue_line(c: [u64; 4]) -> i64 {
-    let t = c.map(|r| (r << r) as i64);
-    let mut score = t[0];
+// the rak of the tile is its exponent ex: 2:1, 8:3 2048:11
+// t(r) is the weights of that tile, so larger tiles are more important/have more weight
+// t(c0) is the anchor, rows read left to right, and columns read top to bottom
+// so all big tiles are 
+//
+// The constants are tunable (cmaes::tune_macroxue): with the step-down reward fixed at 1 (only ratios matter),
+//   t(r) = r^rank_pow * 2^r,  step up costs up_penalty * (b - a),  merge bonus merge * a,  anchor corner * t(c0).
+pub const MACROXUE_PARAM_NAMES: [&str; 4] = ["up_penalty", "merge", "corner", "rank_pow"];
+pub type MacroxueParams = [f64; 4];
+pub const MACROXUE_DEFAULT: MacroxueParams = [12.0, 1.0, 1.0, 1.0];
+
+fn macroxue_line(c: [u64; 4], p: &MacroxueParams) -> f64 {
+    let [up_penalty, merge, corner, rank_pow] = *p;
+    let t = c.map(|r| if r == 0 { 0.0 } else { (r as f64).powf(rank_pow) * (1u64 << r) as f64 });
+    let mut score = corner * t[0];
     for i in 0..3 {
         let (a, b) = (t[i], t[i + 1]);
-        score += if a >= b { a + b } else { (a - b) * 12 };
+        score += if a >= b { a + b } else { (a - b) * up_penalty };
         if a == b {
-            score += a;
+            score += merge * a;
         }
     }
     score
 }
 // Their score can go negative, but our search scores a lost game 0 and needs evals >= 0, so every line
 // is shifted up by the lowest score any line can have. Same constant on every board, so the same moves.
-static MACROXUE_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| {
-    let raw = row_table(macroxue_line);
-    let lowest = *raw.iter().min().unwrap();
-    raw.iter().map(|&s| (s - lowest) as f64).collect()
-});
-pub fn eval_macroxue(board: game::Board) -> f64 {
-    let t = &*MACROXUE_ROW;
+pub fn macroxue_table(p: &MacroxueParams) -> Vec<f64> {
+    let raw = row_table(|c| macroxue_line(c, p));
+    let lowest = raw.iter().cloned().fold(f64::INFINITY, f64::min);
+    raw.iter().map(|&s| s - lowest).collect()
+}
+static MACROXUE_ROW: LazyLock<Vec<f64>> = LazyLock::new(|| macroxue_table(&MACROXUE_DEFAULT));
+
+pub fn eval_macroxue_with(board: game::Board, t: &[f64]) -> f64 {
     let lines = rows(board).into_iter().chain(rows(transpose(board)));
     lines.map(|r| t[r]).sum()
+}
+pub fn eval_macroxue(board: game::Board) -> f64 {
+    eval_macroxue_with(board, &MACROXUE_ROW)
+}
+// Table for eval_macroxue_tuned, set once from the sweep; a global so it fits the plain `Eval` fn type.
+pub static MACROXUE_TUNED: OnceLock<Vec<f64>> = OnceLock::new();
+pub fn eval_macroxue_tuned(board: game::Board) -> f64 {
+    eval_macroxue_with(board, MACROXUE_TUNED.get().expect("MACROXUE_TUNED not set"))
 }
 
 // Heuristic from game-difficulty/2048EndgameTablebase (native_core/src/AIPlayer.cpp: TILE_WEIGHT_MAP,
@@ -359,7 +382,7 @@ mod tests {
 
     #[test]
     fn empty_mono_is_a_weighted_point() {
-        // cmaes::tune starts from this point, so it must really be eval_empty_mono
+        // eval_tuned's weights were tuned from this point, so it must really be eval_empty_mono
         let w = [EMPTY_MONO_W.0, EMPTY_MONO_W.1, 0.0, 0.0, 0.0, 0.0];
         for b in [
             0x3211u64,
@@ -388,11 +411,12 @@ mod tests {
     #[test]
     fn macroxue_matches_hand_count() {
         // ranks [2,1,0,0] -> t = [8,2,0,0]: 8 + (8+2) + (2+0) + (0+0, equal so +0) = 20
-        assert_eq!(macroxue_line([2, 1, 0, 0]), 20);
+        let d = &MACROXUE_DEFAULT;
+        assert_eq!(macroxue_line([2, 1, 0, 0], d), 20.0);
         // ranks [0,1,0,0] -> t = [0,2,0,0]: 0 + (0-2)*12 + (2+0) + 0 = -22
-        assert_eq!(macroxue_line([0, 1, 0, 0]), -22);
+        assert_eq!(macroxue_line([0, 1, 0, 0], d), -22.0);
         // equal neighbours [1,1]: t = [2,2]: 2 + (2+2) + 2 bonus + (2+0) + 0 = 10
-        assert_eq!(macroxue_line([1, 1, 0, 0]), 10);
+        assert_eq!(macroxue_line([1, 1, 0, 0], d), 10.0);
         // a 1024 in the top-left corner beats the same tile in the top-right corner
         assert!(eval_macroxue(0xA) > eval_macroxue(0xA000));
         assert!(eval_macroxue(0x0123_4567_89AB_CDEF) >= 0.0);

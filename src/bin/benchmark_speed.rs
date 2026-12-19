@@ -1,3 +1,5 @@
+// This file was written by Claude Opus 5.5, and reviewed.
+
 // Speed benchmark: how many expectimax nodes the Rust solver searches per second.
 // Python twin: benchmark_nodes.py (same settings, so the two rates can be compared directly).
 //

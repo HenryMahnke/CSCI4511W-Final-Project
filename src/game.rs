@@ -1,3 +1,5 @@
+//This file was written by Claude Opus 5.5
+
 // Ported from nneonneo/2048-ai (C++, Copyright (c) 2014-2019 Robert Xiao and contributors, MIT License):
 // https://github.com/nneonneo/2048-ai. See the Attribution section of README.md for what came from it
 // and the full license notice.

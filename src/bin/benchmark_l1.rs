@@ -1,3 +1,5 @@
+// This file was written by Claude Opus 5.5, and reviewed.
+
 // L1 data-cache hit rate of the Rust expectimax search, measured with the CPU's hardware counters.
 // Companion to benchmark_speed.rs: same random games, same settings, but instead of timing each
 // search it counts L1 data-cache loads and misses during that search only.

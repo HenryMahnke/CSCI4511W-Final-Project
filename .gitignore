@@ -21,8 +21,15 @@ __pycache__/
 # Rust build output
 target/
 
-# Rust build output
-target/
+# Experiment output: only the paper's matched sweep is kept; regenerate the rest with the binaries in src/bin
+/results/*
+!/results/paper/
+/results/paper/paper.lock
+/results/paper/progress.log
 
-# Experiment output (CSV per game, large); regenerate with the binaries in src/bin
-/results/
+# Plots are regenerated from results/paper with python_code/plot_paper.py
+/plots/
+/paper_figures/
+
+# Local backups of old and in-progress experiment output
+/backup/
